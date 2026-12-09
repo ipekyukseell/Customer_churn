@@ -1,466 +1,192 @@
+"""Müşteri kaybı (churn) tahmini – eğitim akışı.
 
-import pandas as pd
+Çalıştırma:
+    python main.py                 # analiz + eğitim + model seçimi + test + kaydetme
+    python main.py --skip-eda      # keşifsel analiz grafiklerini atla
+    python main.py --predict       # eğitimden sonra terminalden yeni müşteri tahmini yap
 
-# CSV dosyasını oku
-df = pd.read_csv("data/WA_Fn-UseC_-Telco-Customer-Churn.csv")
+Akış:
+    1. Veri bir kez okunur ve satır bazında temizlenir.
+    2. Veri eğitim / doğrulama / test olarak ayrılır (%60 / %20 / %20).
+    3. Ön işleme (eksik değer, encoding, ölçekleme) yalnızca eğitim verisiyle öğrenilir.
+    4. Aday modeller eğitilir (EarlyStopping ile) ve DOĞRULAMA verisinde karşılaştırılır.
+    5. Seçilen model test verisinde YALNIZCA BİR KEZ değerlendirilir.
+    6. Model, ön işleyici ve meta veriler models/ klasörüne kaydedilir.
+"""
 
-# İlk 10 müşteriyi göster
-print("İLK 10 MÜŞTERİ:")
-print(df.head(10))
+import argparse
+import json
+from datetime import datetime
+from pathlib import Path
 
-# Satır ve sütun sayısını göster
-print("\nVERİ SETİNİN BOYUTU:")
-print(df.shape)
-
-# Sütunların veri tiplerini göster
-print("\nVERİ TİPLERİ:")
-print(df.dtypes)
-
-
-# ==========================================
-# 2. AŞAMA: VERİ SETİNİ İNCELEME
-# ==========================================
-
-
-
-# 1. Veri setinin genel bilgileri
-print("\nVERİ SETİ BİLGİLERİ:")
-df.info()
-
-# 2. Sayısal sütunların istatistiksel özeti
-print("\nSAYISAL SÜTUNLARIN İSTATİSTİKLERİ:")
-print(df.describe())
-
-# 3. Kategorik sütunların istatistiksel özeti
-print("\nKATEGORİK SÜTUNLAR:")
-print(df.describe(include="object"))
-
-# 4. Eksik değerlerin kontrolü
-print("\nEKSİK DEĞER SAYILARI:")
-print(df.isnull().sum())
-
-# 5. Tekrarlanan kayıtların kontrolü
-print("\nTEKRARLANAN KAYIT SAYISI:")
-print(df.duplicated().sum())
-
-# 6. Churn sütununun dağılımı
-print("\nMÜŞTERİ KAYBI DAĞILIMI:")
-print(df["Churn"].value_counts())
-
-
-# ==========================================
-# 3. AŞAMA: MÜŞTERİ ANALİZİ
-# ==========================================
-
-import numpy as np
-
-
-# 1. Toplam müşteri sayısı
-print("\nTOPLAM MÜŞTERİ SAYISI:")
-print(len(df))
-
-# 2. Müşteri kaybı sayıları
-print("\nMÜŞTERİ KAYBI SAYILARI:")
-print(df["Churn"].value_counts())
-
-# 3. Müşteri kaybı yüzdeleri
-print("\nMÜŞTERİ KAYBI YÜZDELERİ:")
-print(df["Churn"].value_counts(normalize=True) * 100)
-
-# 4. Ortalama abonelik süresi
-print("\nORTALAMA ABONELİK SÜRESİ (AY):")
-print(np.mean(df["tenure"]))
-
-# 5. Müşteri kaybına göre ortalama aylık fatura
-print("\nMÜŞTERİ KAYBINA GÖRE ORTALAMA FATURA:")
-print(df.groupby("Churn")["MonthlyCharges"].mean())
-
-# 6. Sözleşme türüne göre müşteri kaybı
-print("\nSÖZLEŞME TÜRÜNE GÖRE MÜŞTERİ KAYBI:")
-print(pd.crosstab(df["Contract"], df["Churn"]))
-
-# 7. Sözleşme türüne göre müşteri kaybı yüzdesi
-print("\nSÖZLEŞME TÜRÜNE GÖRE KAYIP ORANLARI:")
-print(pd.crosstab(
-    df["Contract"],
-    df["Churn"],
-    normalize="index"
-) * 100)
-
-# 8. Ortalama aylık fatura
-print("\nGENEL ORTALAMA AYLIK FATURA:")
-print(np.mean(df["MonthlyCharges"]))
-
-
-# ==========================================
-# 4. AŞAMA: VERİ GÖRSELLEŞTİRME
-# ==========================================
-
-import matplotlib.pyplot as plt
-
-
-
-# 1. Müşteri kaybı dağılımı
-plt.figure(figsize=(7, 5))
-df["Churn"].value_counts().plot(
-    kind="bar",
-    title="Müşteri Kaybı Dağılımı"
-)
-plt.xlabel("Müşteri Kaybı")
-plt.ylabel("Müşteri Sayısı")
-plt.xticks(rotation=0)
-plt.tight_layout()
-plt.savefig("churn_distribution.png")
-plt.show()
-
-# 2. Sözleşme türüne göre müşteri kaybı
-plt.figure(figsize=(8, 5))
-contract_data = pd.crosstab(df["Contract"], df["Churn"])
-contract_data.plot(kind="bar", ax=plt.gca())
-plt.title("Sözleşme Türüne Göre Müşteri Kaybı")
-plt.xlabel("Sözleşme Türü")
-plt.ylabel("Müşteri Sayısı")
-plt.xticks(rotation=0)
-plt.tight_layout()
-plt.savefig("contract_churn.png")
-plt.show()
-
-# 3. İnternet hizmetine göre müşteri kaybı
-plt.figure(figsize=(8, 5))
-internet_data = pd.crosstab(df["InternetService"], df["Churn"])
-internet_data.plot(kind="bar", ax=plt.gca())
-plt.title("İnternet Hizmetine Göre Müşteri Kaybı")
-plt.xlabel("İnternet Hizmeti")
-plt.ylabel("Müşteri Sayısı")
-plt.xticks(rotation=0)
-plt.tight_layout()
-plt.savefig("internet_churn.png")
-plt.show()
-
-# 4. Abonelik süresi dağılımı
-plt.figure(figsize=(8, 5))
-plt.hist(df["tenure"], bins=20)
-plt.title("Müşterilerin Abonelik Süresi Dağılımı")
-plt.xlabel("Abonelik Süresi (Ay)")
-plt.ylabel("Müşteri Sayısı")
-plt.tight_layout()
-plt.savefig("tenure_distribution.png")
-plt.show()
-
-# 5. Müşteri kaybına göre aylık fatura
-plt.figure(figsize=(8, 5))
-df.boxplot(column="MonthlyCharges", by="Churn")
-plt.title("Müşteri Kaybına Göre Aylık Fatura")
-plt.suptitle("")
-plt.xlabel("Müşteri Kaybı")
-plt.ylabel("Aylık Fatura (TL)")
-plt.tight_layout()
-plt.savefig("monthly_charges.png")
-plt.show()
-
-# 6. Abonelik süresi ve aylık fatura ilişkisi
-plt.figure(figsize=(8, 5))
-
-for status in df["Churn"].unique():
-    customer_data = df[df["Churn"] == status]
-    plt.scatter(
-        customer_data["tenure"],
-        customer_data["MonthlyCharges"],
-        label=status,
-        alpha=0.5
-    )
-
-plt.title("Abonelik Süresi ve Aylık Fatura İlişkisi")
-plt.xlabel("Abonelik Süresi (Ay)")
-plt.ylabel("Aylık Fatura (TL)")
-plt.legend(title="Müşteri Kaybı")
-plt.tight_layout()
-plt.savefig("tenure_monthly_charges.png")
-plt.show()
-
-
-# 5. AŞAMA - VERİ YÜKLEME SINIFI
-
+from data_cleaner import DataCleaner
 from data_loader import DataLoader
-
-file_path = "data/WA_Fn-UseC_-Telco-Customer-Churn.csv"
-
-loader = DataLoader(file_path)
-
-df = loader.load_data()
-
-print("\n===== 5. AŞAMA TAMAMLANDI =====")
-print("Veri seti başarıyla yüklendi!")
-print("Veri boyutu:", df.shape)
-
-
-
-# 6. AŞAMA - VERİ ÖN İŞLEME
-
 from data_preprocessor import DataPreprocessor
-
-# Veri ön işleme sınıfını oluştur
-preprocessor = DataPreprocessor()
-
-# Verileri eğitim ve test kümelerine ayır
-X_train, X_test, y_train, y_test = preprocessor.prepare_data(df)
-
-print("\n===== 6. AŞAMA TAMAMLANDI =====")
-print("Eğitim verisi:", X_train.shape)
-print("Test verisi:", X_test.shape)
-
-
-
-
-# ==========================================
-# 7. AŞAMA: TENSORFLOW İLE YAPAY SİNİR AĞI
-# ==========================================
-
-from churn_predictor import ChurnPredictor
-
-# Model nesnesini oluştur
-predictor = ChurnPredictor()
-
-# Yapay sinir ağını eğit
-model, history = predictor.train_model(
-    X_train,
-    y_train
-)
-
-# Model bilgilerini ekrana yazdır
-print("\n===== MODEL EĞİTİMİ TAMAMLANDI =====")
-
-model.summary()
-
-print("\nEğitim doğruluğu:",
-      history.history["accuracy"][-1])
-
-print("\nDoğrulama doğruluğu:",
-      history.history["val_accuracy"][-1])
-
-# 7. Aşama tamamlandı
-
-
-# ==========================================
-# 8. AŞAMA: MODEL PERFORMANSINI ANALİZ ET
-# ==========================================
-
-import numpy as np
-import matplotlib.pyplot as plt
-import tensorflow as tf
-
-# 1. Eğitim ve doğrulama doğruluklarını karşılaştır
-train_accuracy = history.history["accuracy"]
-val_accuracy = history.history["val_accuracy"]
-
-print("\n===== DOĞRULUK KARŞILAŞTIRMASI =====")
-print("Eğitim doğruluğu:", train_accuracy[-1])
-print("Doğrulama doğruluğu:", val_accuracy[-1])
-
-# 2. Eğitim ve doğrulama doğruluk grafiği
-plt.figure(figsize=(8, 5))
-plt.plot(train_accuracy, label="Eğitim Doğruluğu")
-plt.plot(val_accuracy, label="Doğrulama Doğruluğu")
-plt.title("Eğitim ve Doğrulama Doğruluğu")
-plt.xlabel("Epoch")
-plt.ylabel("Accuracy")
-plt.legend()
-plt.grid()
-plt.show()
-
-# Eğitim ve doğrulama kayıp grafiği
-plt.figure(figsize=(8, 5))
-plt.plot(history.history["loss"], label="Eğitim Kaybı")
-plt.plot(history.history["val_loss"], label="Doğrulama Kaybı")
-plt.title("Eğitim ve Doğrulama Kayıp Grafiği")
-plt.xlabel("Epoch")
-plt.ylabel("Loss")
-plt.legend()
-plt.grid()
-plt.show()
-
-# 3. Test verileri üzerinde tahmin yap
-y_probability = model.predict(X_test)
-
-# 4. Olasılıkları 0 veya 1 sınıfına dönüştür
-y_pred = (y_probability >= 0.5).astype(int).flatten()
-y_true = np.asarray(y_test).astype(int).flatten()
-
-# 5. TP, TN, FP ve FN değerlerini hesapla
-TP = np.sum((y_true == 1) & (y_pred == 1))
-TN = np.sum((y_true == 0) & (y_pred == 0))
-FP = np.sum((y_true == 0) & (y_pred == 1))
-FN = np.sum((y_true == 1) & (y_pred == 0))
-
-print("\n===== KARIŞIKLIK MATRİSİ DEĞERLERİ =====")
-print("TP:", TP)
-print("TN:", TN)
-print("FP:", FP)
-print("FN:", FN)
-
-# 6. Performans metriklerini hesapla
-accuracy = (TP + TN) / (TP + TN + FP + FN)
-
-precision = TP / (TP + FP) if (TP + FP) > 0 else 0
-
-recall = TP / (TP + FN) if (TP + FN) > 0 else 0
-
-f1_score = (
-    2 * precision * recall / (precision + recall)
-    if (precision + recall) > 0 else 0
-)
-
-print("\n===== MODEL PERFORMANS SONUÇLARI =====")
-print("Accuracy:", accuracy)
-print("Precision:", precision)
-print("Recall:", recall)
-print("F1-Score:", f1_score)
-
-# 7. Overfitting kontrolü
-print("\n===== OVERFITTING KONTROLÜ =====")
-
-if train_accuracy[-1] - val_accuracy[-1] > 0.10:
-    print("Modelde aşırı öğrenme belirtisi olabilir.")
-else:
-    print("Belirgin bir doğruluk farkına göre aşırı öğrenme görünmüyor.")
-
-# 8. Aşama ilk bölüm tamamlandı
-
-
-# ==========================================
-# 8. AŞAMA - İKİNCİ MODELİ OLUŞTUR VE KARŞILAŞTIR
-# ==========================================
-
-print("\n===== İKİNCİ MODEL EĞİTİMİ =====")
-
-# İkinci yapay sinir ağı modelini oluştur
-second_model = tf.keras.Sequential([
-
-    tf.keras.layers.Input(shape=(X_train.shape[1],)),
-
-    tf.keras.layers.Dense(64, activation="relu"),
-
-    tf.keras.layers.Dense(32, activation="relu"),
-
-    tf.keras.layers.Dense(1, activation="sigmoid")
-])
-
-# Modeli derle
-second_model.compile(
-    optimizer="adam",
-    loss="binary_crossentropy",
-    metrics=["accuracy"]
-)
-
-# İkinci modeli eğit
-second_history = second_model.fit(
-    X_train,
-    y_train,
-    epochs=30,
-    batch_size=32,
-    validation_split=0.2,
-    verbose=1
-)
-
-# İkinci modeli test verisiyle değerlendir
-second_loss, second_accuracy = second_model.evaluate(
-    X_test,
-    y_test,
-    verbose=0
-)
-
-# İlk ve ikinci modelin sonuçlarını karşılaştır
-print("\n===== MODEL KARŞILAŞTIRMASI =====")
-
-print("Birinci Model Test Doğruluğu:", accuracy)
-
-print("İkinci Model Test Doğruluğu:", second_accuracy)
-
-if second_accuracy > accuracy:
-    print("\nİkinci model daha başarılı!")
-elif second_accuracy < accuracy:
-    print("\nBirinci model daha başarılı!")
-else:
-    print("\nİki modelin test doğruluğu eşit!")
-
-# Modellerin doğruluk grafiği
-plt.figure(figsize=(8, 5))
-
-plt.bar(
-    ["Birinci Model", "İkinci Model"],
-    [accuracy, second_accuracy]
-)
-
-plt.title("İki Modelin Test Doğruluğu Karşılaştırması")
-plt.ylabel("Accuracy")
-plt.grid(axis="y")
-
-plt.show()
-
-print("\n===== 8. AŞAMA TAMAMLANDI =====")
-
-
-# ==========================================
-# 9. AŞAMA: YENİ MÜŞTERİ TAHMİNİ
-# ==========================================
-
-print("\n===== YENİ MÜŞTERİ TAHMİNİ =====")
-
-# Kullanıcıdan müşteri bilgilerini al
-print("\nLütfen müşteri bilgilerini giriniz.")
-
-customer = {}
-
-customer["gender"] = input("Cinsiyet (Male/Female): ")
-customer["SeniorCitizen"] = int(input("65 yaş üstü mü? (0: Hayır, 1: Evet): "))
-customer["Partner"] = input("Eşi/partneri var mı? (Yes/No): ")
-customer["Dependents"] = input("Bakmakla yükümlü olduğu kişi var mı? (Yes/No): ")
-customer["tenure"] = float(input("Abonelik süresi (ay): "))
-customer["PhoneService"] = input("Telefon hizmeti var mı? (Yes/No): ")
-customer["MultipleLines"] = input("Birden fazla hat var mı? (Yes/No/No phone service): ")
-customer["InternetService"] = input("İnternet hizmeti (DSL/Fiber optic/No): ")
-customer["OnlineSecurity"] = input("Online güvenlik (Yes/No/No internet service): ")
-customer["OnlineBackup"] = input("Online yedekleme (Yes/No/No internet service): ")
-customer["DeviceProtection"] = input("Cihaz koruması (Yes/No/No internet service): ")
-customer["TechSupport"] = input("Teknik destek (Yes/No/No internet service): ")
-customer["StreamingTV"] = input("TV yayını (Yes/No/No internet service): ")
-customer["StreamingMovies"] = input("Film yayını (Yes/No/No internet service): ")
-customer["Contract"] = input("Sözleşme (Month-to-month/One year/Two year): ")
-customer["PaperlessBilling"] = input("Elektronik fatura (Yes/No): ")
-customer["PaymentMethod"] = input("Ödeme yöntemi (Electronic check/Mailed check/Bank transfer (automatic)/Credit card (automatic)): ")
-customer["MonthlyCharges"] = float(input("Aylık ücret: "))
-customer["TotalCharges"] = float(input("Toplam ödenen ücret: "))
-
-# Yeni müşteri verisini modele uygun hâle getir
-new_customer = preprocessor.transform_new_customer(customer)
-
-# TensorFlow modeli ile tahmin yap
-prediction = model.predict(new_customer, verbose=0)
-
-# Ayrılma olasılığını hesapla
-churn_probability = float(prediction[0][0]) * 100
-
-print("\n===== TAHMİN SONUCU =====")
-
-print(f"Müşterinin ayrılma olasılığı: %{churn_probability:.2f}")
-
-if churn_probability >= 50:
-    print("Sonuç: Müşterinin ayrılma ihtimali yüksek.")
-else:
-    print("Sonuç: Müşterinin ayrılma ihtimali düşük.")
-
-print("\n===== 9. AŞAMA TAMAMLANDI =====")
-
-
-# ==========================================
-# 10. AŞAMA: PROJEYİ TAMAMLAMA
-# ==========================================
-
-# Eğitilmiş TensorFlow modelini kaydet
-model.save("customer_churn_model.keras")
-
-print("\nModel başarıyla kaydedildi!")
-print("Dosya: customer_churn_model.keras")
-
-print("\n===== 10. AŞAMA BAŞLADI =====")
-
+from data_visualizer import DataVisualizer
+from evaluation import metrics_table
+from schema import FEATURE_COLUMNS
+
+DATA_PATH = Path("data/WA_Fn-UseC_-Telco-Customer-Churn.csv")
+MODEL_DIR = Path("models")
+OUTPUT_DIR = Path("outputs")
+
+# Karşılaştırılacak aday modeller: ad -> gizli katman nöron sayıları
+CANDIDATE_MODELS = {
+    "Model A (32-16)": (32, 16),
+    "Model B (64-32)": (64, 32),
+}
+
+# Dengesiz sınıflarda eşikten bağımsız ve pozitif sınıfa odaklı olduğu için
+# model seçimi doğrulama PR-AUC değerine göre yapılır.
+SELECTION_METRIC = "pr_auc"
+THRESHOLD = 0.5
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Customer churn modeli eğitimi")
+    parser.add_argument("--data", default=str(DATA_PATH), help="CSV dosyasının yolu")
+    parser.add_argument("--epochs", type=int, default=100, help="En fazla epoch (EarlyStopping erken durdurabilir)")
+    parser.add_argument("--patience", type=int, default=10, help="EarlyStopping sabrı")
+    parser.add_argument("--skip-eda", action="store_true", help="Keşifsel analiz grafiklerini atla")
+    parser.add_argument("--show-plots", action="store_true", help="Grafikleri ekranda da göster")
+    parser.add_argument("--predict", action="store_true", help="Eğitimden sonra yeni müşteri tahmini yap")
+    return parser.parse_args()
+
+
+def explore_data(df):
+    """Veri setinin genel özetini ekrana yazdırır."""
+    print("\n===== VERİ SETİ ÖZETİ =====")
+    print("Boyut:", df.shape)
+    print("\nVeri tipleri:\n", df.dtypes)
+    print("\nEksik değerler:\n", df.isnull().sum()[lambda s: s > 0])
+    print("\nTekrarlanan kayıt sayısı:", df.duplicated().sum())
+
+    print("\nMüşteri kaybı dağılımı (%):")
+    print((df["Churn"].value_counts(normalize=True) * 100).round(2))
+
+    print("\nOrtalama abonelik süresi (ay):", round(df["tenure"].mean(), 2))
+    print("\nMüşteri kaybına göre ortalama aylık fatura:")
+    print(df.groupby("Churn")["MonthlyCharges"].mean().round(2))
+    print("\nSözleşme türüne göre kayıp oranları (%):")
+    print((df.groupby("Contract")["Churn"].value_counts(normalize=True).unstack() * 100).round(2))
+
+
+def train_candidates(X_train, y_train, X_val, y_val, epochs, patience):
+    from churn_predictor import ChurnPredictor
+
+    predictors = []
+    for name, hidden_units in CANDIDATE_MODELS.items():
+        print(f"\n===== {name} EĞİTİLİYOR =====")
+        predictor = ChurnPredictor(name=name, hidden_units=hidden_units)
+        predictor.train(X_train, y_train, X_val, y_val, epochs=epochs, patience=patience)
+        predictors.append(predictor)
+    return predictors
+
+
+def compare_on_validation(predictors, X_val, y_val, visualizer):
+    """Modelleri doğrulama verisinde karşılaştırır ve en iyisini seçer."""
+    results = {p.name: p.evaluate(X_val, y_val, THRESHOLD) for p in predictors}
+    table = metrics_table(results)
+
+    print("\n===== DOĞRULAMA VERİSİNDE MODEL KARŞILAŞTIRMASI =====")
+    print(table.to_string())
+    table.to_csv(OUTPUT_DIR / "model_comparison_validation.csv")
+
+    print("\n===== OVERFITTING KONTROLÜ =====")
+    for predictor in predictors:
+        report = predictor.overfitting_report()
+        status = "şüphe var" if report["overfitting_suspected"] else "belirgin değil"
+        print(
+            f"{predictor.name}: en iyi epoch {report['best_epoch']}/{report['epochs_run']}, "
+            f"eğitim kaybı {report['train_loss']:.4f}, doğrulama kaybı {report['val_loss']:.4f}, "
+            f"fark {report['loss_gap']:.4f} -> aşırı öğrenme {status}"
+        )
+
+    visualizer.plot_training_history(predictors)
+    visualizer.plot_model_comparison(table)
+    visualizer.plot_pr_curves(y_val, {p.name: p.predict_proba(X_val) for p in predictors})
+
+    best = max(predictors, key=lambda p: results[p.name][SELECTION_METRIC])
+    print(f"\nSeçilen model ({SELECTION_METRIC} değerine göre): {best.name}")
+    return best, results
+
+
+def final_test(predictor, X_test, y_test):
+    """Seçilen modeli test verisinde bir kez değerlendirir."""
+    metrics = predictor.evaluate(X_test, y_test, THRESHOLD)
+    print(f"\n===== TEST SONUÇLARI ({predictor.name}) =====")
+    for key in ["accuracy", "precision", "recall", "f1", "roc_auc", "pr_auc"]:
+        print(f"{key:>10}: {metrics[key]:.4f}")
+    print(f"Karışıklık matrisi -> TP: {metrics['tp']}  TN: {metrics['tn']}  "
+          f"FP: {metrics['fp']}  FN: {metrics['fn']}")
+    return metrics
+
+
+def save_artifacts(predictor, preprocessor, val_results, test_metrics):
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    predictor.save(MODEL_DIR / "churn_model.keras")
+    preprocessor.save(MODEL_DIR / "preprocessor.joblib")
+
+    def to_builtin(d):
+        return {k: (float(v) if not isinstance(v, (bool, str)) else v) for k, v in d.items()}
+
+    metadata = {
+        "trained_at": datetime.now().isoformat(timespec="seconds"),
+        "selected_model": predictor.name,
+        "hidden_units": list(predictor.hidden_units),
+        "best_epoch": predictor.best_epoch,
+        "threshold": THRESHOLD,
+        "selection_metric": SELECTION_METRIC,
+        "input_columns": FEATURE_COLUMNS,
+        "feature_names": preprocessor.feature_names,
+        "validation_metrics": {name: to_builtin(m) for name, m in val_results.items()},
+        "test_metrics": to_builtin(test_metrics),
+    }
+    with open(MODEL_DIR / "metadata.json", "w", encoding="utf-8") as f:
+        json.dump(metadata, f, ensure_ascii=False, indent=2)
+
+    print(f"\nKaydedilenler: {MODEL_DIR}/churn_model.keras, "
+          f"{MODEL_DIR}/preprocessor.joblib, {MODEL_DIR}/metadata.json")
+
+
+def main():
+    args = parse_args()
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    visualizer = DataVisualizer(OUTPUT_DIR, show=args.show_plots)
+
+    # 1. Veriyi bir kez oku
+    raw_df = DataLoader(args.data).load_data()
+
+    if not args.skip_eda:
+        explore_data(raw_df)
+        visualizer.plot_eda(raw_df)
+        print(f"\nAnaliz grafikleri {OUTPUT_DIR}/ klasörüne kaydedildi.")
+
+    # 2. Satır bazında temizlik (istatistik öğrenilmez)
+    df = DataCleaner().clean(raw_df)
+
+    # 3. Önce ayır, sonra yalnızca eğitim verisiyle öğren
+    preprocessor = DataPreprocessor()
+    X_train_df, X_val_df, X_test_df, y_train, y_val, y_test = preprocessor.split(df)
+    preprocessor.fit(X_train_df)
+    X_train = preprocessor.transform(X_train_df)
+    X_val = preprocessor.transform(X_val_df)
+    X_test = preprocessor.transform(X_test_df)
+
+    # 4. Aday modelleri eğit ve doğrulama verisinde karşılaştır
+    predictors = train_candidates(X_train, y_train, X_val, y_val, args.epochs, args.patience)
+    best, val_results = compare_on_validation(predictors, X_val, y_val, visualizer)
+
+    # 5. Test verisi yalnızca nihai değerlendirme için
+    test_metrics = final_test(best, X_test, y_test)
+
+    # 6. Kaydet
+    save_artifacts(best, preprocessor, val_results, test_metrics)
+
+    if args.predict:
+        from predict import predict_interactive
+        predict_interactive(best, preprocessor, THRESHOLD)
+
+
+if __name__ == "__main__":
+    main()
