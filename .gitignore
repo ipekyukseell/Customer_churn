@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Eğitim çıktıları (python main.py ile yeniden üretilir)
+models/
+outputs/
